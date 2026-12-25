@@ -87,7 +87,7 @@ let picks=[];
 function start(){
  picks=[];
  app.innerHTML='<h1>호그와트<br>기숙사 배정식</h1>'+HAT+'<p>대연회장 천장에는 밤하늘이 펼쳐지고, 수천 개의 촛불이 떠 있습니다.<br>맥고나걸 교수가 양피지를 펼치고 당신의 이름을 부릅니다.</p><button class="go">의자에 앉아 모자 쓰기</button>';
- app.querySelector('button').onclick=()=>{audio();ask()};
+ app.querySelector('button').onclick=()=>{audio();wake();ask()};
  add('모자 목소리 시험하기',()=>speak('어디 보자, 네 머릿속을 들여다볼까?'),'go');
  document.querySelector('.sky').style.removeProperty('--flame');
  document.body.style.background='';
@@ -128,12 +128,50 @@ function drum(sec){
  try{const n=ac.sampleRate*.07,buf=ac.createBuffer(1,n,ac.sampleRate),d=buf.getChannelData(0);for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,3);
  for(let t=0;t<sec;t+=.065){const src=ac.createBufferSource(),f=ac.createBiquadFilter(),g=ac.createGain();src.buffer=buf;f.type='lowpass';f.frequency.value=900;g.gain.value=.15+.75*t/sec;src.connect(f).connect(g).connect(ac.destination);src.start(ac.currentTime+t)}}catch(e){}
 }
-function fanfare(){
- try{[392,523,659,784].forEach((f,i)=>{const o=ac.createOscillator(),g=ac.createGain(),t=ac.currentTime+i*.14;o.type='triangle';o.frequency.value=f;g.gain.setValueAtTime(.18,t);g.gain.exponentialRampToValueAtTime(.001,t+1.1);o.connect(g).connect(ac.destination);o.start(t);o.stop(t+1.2)})}catch(e){}
+// 화면 대사(한글) → 음성 대사(영어)
+const EN={
+ '어디 보자, 네 머릿속을 들여다볼까?':'Now then... let me have a look inside your head.',
+ '“호오… 네 머릿속이 훤히 보이는구나.”':'Ahh... I can see everything in that head of yours.',
+ '“그렇다면 좋아, 네가 갈 곳은…”':'Very well then... you shall go to...',
+ '“가슴속에 불꽃이 있구나. 겁이 나도 발은 앞으로 나가는군.”':'There is fire in your heart. Even when afraid, your feet move forward.',
+ '“망설임보다 용기가 먼저라… 탑의 벽난로가 어울리겠어.”':'Courage before doubt... yes, the fireside in the tower would suit you.',
+ '“꾀부리지 않는 마음이라, 요즘 보기 드문 보물이지.”':'An honest, hard working heart. A rare treasure these days.',
+ '“친구 곁을 끝까지 지킬 아이로군. 그건 아무나 못 해.”':'You would stand by a friend to the very end. Not many can.',
+ '“질문이 끊이지 않는 머리야. 답을 알 때까지 잠도 못 자겠군.”':'A mind full of questions. No sleep until you find the answer, eh?',
+ '“영리해, 아주 영리해. 남들이 못 보는 걸 보는구나.”':'Clever, very clever. You see what others cannot.',
+ '“야망이 보여. 어디까지 올라갈지 이미 그려 두었군.”':'I see ambition. You have already pictured how high you will climb.',
+ '“수를 읽는 눈이 있어. 위대해질 길을 마다하진 않겠지?”':'A sharp, cunning eye. You would not turn away from greatness, would you?'
+};
+const HOUSE_EN=['Gryffindor','Hufflepuff','Ravenclaw','Slytherin'];
+houses.forEach((H,i)=>{
+ EN[H.n+'!']=HOUSE_EN[i]+'!';
+ EN['“네가 그렇게 바란다면, 그 선택도 너의 일부지. '+H.n+'의 기질도 분명 있고.”']='If that is what you wish, then that choice is part of you too. There is plenty of '+HOUSE_EN[i]+' in you.';
+});
+// 영국식 남성 음성 우선 (설치된 음성은 기기마다 다름)
+function oldVoice(){
+ const v=speechSynthesis.getVoices(), lang=x=>x.lang.replace('_','-');
+ const male=/daniel|arthur|george|ryan|thomas|(^|[^e])male/i;
+ return v.find(x=>lang(x)==='en-GB'&&male.test(x.name))||v.find(x=>lang(x)==='en-GB')||v.find(x=>lang(x).startsWith('en'));
 }
+try{speechSynthesis.getVoices()}catch(e){}
+// 아이폰 대비: 버튼을 누른 순간 음성 기능을 깨움
+function wake(){try{speechSynthesis.speak(new SpeechSynthesisUtterance(' '))}catch(e){}}
+let current;
 function speak(t){
  audio();
- try{speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='ko-KR';u.pitch=.6;u.rate=.85;speechSynthesis.speak(u)}catch(e){}
+ return new Promise(done=>{
+  try{
+   speechSynthesis.cancel();
+   const u=current=new SpeechSynthesisUtterance(EN[t]||t);
+   u.lang='en-GB';const v=oldVoice();if(v){u.voice=v;u.lang=v.lang}
+   // 기숙사 이름은 최대 음량으로 높고 길게 외침, 나머지 대사는 작게
+   const big=houses.some(H=>t===H.n+'!');
+   if(big){u.text=EN[t].replace('!','!!!');u.pitch=.9;u.rate=.6;u.volume=1}
+   else{u.pitch=.5;u.rate=.75;u.volume=.6}
+   u.onend=u.onerror=done;setTimeout(done,12000);
+   speechSynthesis.speak(u);
+  }catch(e){done()}
+ });
 }
 function result(){
  const s=[0,0,0,0];picks.forEach(h=>s[h]++);
@@ -149,12 +187,12 @@ async function ceremony(s,w,chose){
  const lines=['“호오… 네 머릿속이 훤히 보이는구나.”',chose?'“네가 그렇게 바란다면, 그 선택도 너의 일부지. '+H.n+'의 기질도 분명 있고.”':line,'“그렇다면 좋아, 네가 갈 곳은…”'];
  app.innerHTML='<div class="talk">'+HAT+'<p class="hat"></p></div>';
  const el=app.querySelector('.hat');
- for(const t of lines){el.textContent=t;el.classList.remove('pop');void el.offsetWidth;el.classList.add('pop');speak(t);await sleep(Math.max(3200,t.length*140))}
+ for(const t of lines){el.textContent=t;el.classList.remove('pop');void el.offsetWidth;el.classList.add('pop');await Promise.all([speak(t),sleep(Math.max(3200,t.length*140))])}
  const shout=H.n+'!';
  sky.classList.add('out');drum(1.8);await sleep(1900);
  sky.style.setProperty('--flame',H.c);
  document.body.style.background=`radial-gradient(ellipse at top,color-mix(in srgb,${H.c} 70%,#000),#0f1230 80%) fixed`;sky.classList.remove('out');
- fanfare();speak(shout);
+ speak(shout);
  app.innerHTML=HAT+`<p>마법사 모자가 큰 소리로 외칩니다</p><h1 class="shout" style="--h:${H.c}">“${shout}”</h1><p>${H.n} 식탁에서 환호성이 터집니다.</p><h2>${H.k}</h2><p>${H.d}</p>`+
   '<dl>'+['창립자','상징','기숙사 담당 (해리 입학 당시)','유령','휴게실'].map((k,i)=>`<dt>${k}</dt><dd>${info[w][i]}</dd>`).join('')+'</dl>'+
   houses.map((x,i)=>{const pc=Math.round(s[i]/qs.length*100);return `<div class="row">${x.n} ${pc}%<div class="bar" style="width:${pc}%;background:${x.c}"></div></div>`}).join('');
